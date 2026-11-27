@@ -1,0 +1,2 @@
+-r triage-agent/requirements.txt
+-r buggy-service/requirements.txt

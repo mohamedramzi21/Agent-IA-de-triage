@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1920">
+<title>AI Incident Triage Agent — Architecture</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #0D1117;
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  }
+
+  /* ── Grid background ─────────────────────────────────── */
+  .grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(79,195,247,0.04) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(79,195,247,0.04) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+
+  /* ── Title bar ───────────────────────────────────────── */
+  .title-bar {
+    position: absolute;
+    top: 42px;
+    left: 80px;
+    right: 80px;
+    display: flex;
+    align-items: baseline;
+    gap: 20px;
+    opacity: 0;
+  }
+  .title-main {
+    font-size: 28px;
+    font-weight: 700;
+    color: #E8EAF6;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .title-sub {
+    font-size: 16px;
+    color: #4FC3F7;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+  .title-model {
+    margin-left: auto;
+    font-size: 14px;
+    color: #4FC3F7;
+    background: rgba(79,195,247,0.1);
+    border: 1px solid rgba(79,195,247,0.3);
+    padding: 5px 14px;
+    border-radius: 4px;
+    letter-spacing: 0.08em;
+  }
+
+  /* ── Divider ─────────────────────────────────────────── */
+  .divider {
+    position: absolute;
+    top: 100px;
+    left: 80px;
+    right: 80px;
+    height: 1px;
+    background: linear-gradient(90deg, #4FC3F7, rgba(79,195,247,0.1));
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+
+  /* ── Zone labels ─────────────────────────────────────── */
+  .zone-label {
+    position: absolute;
+    top: 120px;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(232,234,246,0.35);
+    opacity: 0;
+  }
+
+  /* ── ZONE 1: Incident ─────────────────────────────────── */
+  .zone-incident {
+    position: absolute;
+    left: 80px;
+    top: 150px;
+    width: 340px;
+    height: 780px;
+    opacity: 0;
+  }
+
+  .service-card {
+    background: rgba(255,179,0,0.06);
+    border: 1px solid rgba(255,179,0,0.35);
+    border-radius: 10px;
+    padding: 24px 28px;
+    margin-bottom: 20px;
+  }
+  .service-card-title {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: #FFB300;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    opacity: 0.8;
+  }
+  .service-name {
+    font-size: 22px;
+    color: #E8EAF6;
+    font-weight: 600;
+    margin-bottom: 6px;
+  }
+  .service-meta {
+    font-size: 12px;
+    color: rgba(232,234,246,0.45);
+  }
+
+  .error-stream {
+    background: #0D1117;
+    border: 1px solid rgba(255,179,0,0.2);
+    border-radius: 10px;
+    padding: 20px 22px;
+    overflow: hidden;
+  }
+  .error-stream-title {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: rgba(255,179,0,0.6);
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .error-line {
+    font-size: 11px;
+    color: #FF5252;
+    margin-bottom: 8px;
+    line-height: 1.5;
+    opacity: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .error-count {
+    margin-top: 16px;
+    font-size: 13px;
+    color: #FFB300;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .error-dot {
+    width: 8px;
+    height: 8px;
+    background: #FFB300;
+    border-radius: 50%;
+    animation: pulse-amber 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse-amber {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.7); }
+  }
+
+  /* ── ZONE 2: DeepSeek Agent ──────────────────────────── */
+  .zone-agent {
+    position: absolute;
+    left: 490px;
+    top: 150px;
+    width: 940px;
+    height: 780px;
+    opacity: 0;
+  }
+
+  .agent-shell {
+    border: 1.5px solid rgba(79,195,247,0.4);
+    border-radius: 16px;
+    height: 100%;
+    position: relative;
+    background: rgba(79,195,247,0.02);
+    overflow: hidden;
+  }
+  .agent-shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 16px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(79,195,247,0.06) 0%, transparent 60%);
+    pointer-events: none;
+  }
+  .agent-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 22px 30px;
+    border-bottom: 1px solid rgba(79,195,247,0.15);
+  }
+  .agent-icon {
+    width: 36px;
+    height: 36px;
+    background: rgba(79,195,247,0.12);
+    border: 1px solid rgba(79,195,247,0.35);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+  .agent-title {
+    font-size: 18px;
+    color: #4FC3F7;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .agent-subtitle {
+    font-size: 12px;
+    color: rgba(79,195,247,0.55);
+    margin-left: auto;
+    letter-spacing: 0.08em;
+  }
+
+  /* Loop diagram */
+  .loop-area {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 30px 30px 20px;
+    gap: 0;
+  }
+
+  /* System prompt */
+  .prompt-box {
+    width: 240px;
+    flex-shrink: 0;
+  }
+  .prompt-label {
+    font-size: 10px;
+    color: rgba(79,195,247,0.5);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .prompt-card {
+    background: rgba(13,17,23,0.8);
+    border: 1px solid rgba(79,195,247,0.18);
+    border-radius: 8px;
+    padding: 14px 16px;
+  }
+  .prompt-line {
+    font-size: 10.5px;
+    color: rgba(232,234,246,0.5);
+    line-height: 1.7;
+    margin-bottom: 2px;
+  }
+  .prompt-line.highlight {
+    color: #4FC3F7;
+    opacity: 0.9;
+  }
+
+  /* The agentic loop center */
+  .loop-center {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    padding: 0 20px;
+  }
+
+  .gemini-brain {
+    width: 110px;
+    height: 110px;
+    background: radial-gradient(circle, rgba(79,195,247,0.18) 0%, rgba(79,195,247,0.04) 70%);
+    border: 2px solid rgba(79,195,247,0.55);
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    margin: 10px auto 0;
+  }
+  .gemini-brain-label {
+    font-size: 11px;
+    color: #4FC3F7;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+  }
+  .gemini-brain-sub {
+    font-size: 9px;
+    color: rgba(79,195,247,0.5);
+    margin-top: 3px;
+  }
+
+  /* Orbit ring */
+  .orbit-ring {
+    position: absolute;
+    width: 160px;
+    height: 160px;
+    border: 1px dashed rgba(79,195,247,0.2);
+    border-radius: 50%;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  /* Loop steps */
+  .loop-steps {
+    display: flex;
+    gap: 0;
+    margin-top: 28px;
+    width: 100%;
+    justify-content: center;
+  }
+
+  .loop-step {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    opacity: 0;
+    position: relative;
+    flex: 1;
+  }
+  .loop-step-num {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    background: rgba(79,195,247,0.1);
+    border: 1px solid rgba(79,195,247,0.4);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: #4FC3F7;
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+  .loop-step-text {
+    font-size: 10px;
+    color: rgba(232,234,246,0.6);
+    text-align: center;
+    line-height: 1.5;
+    max-width: 100px;
+  }
+  .loop-step-arrow {
+    position: absolute;
+    right: -6px;
+    top: 10px;
+    color: rgba(79,195,247,0.35);
+    font-size: 14px;
+  }
+
+  /* Tool calls */
+  .tools-panel {
+    width: 220px;
+    flex-shrink: 0;
+  }
+  .tools-label {
+    font-size: 10px;
+    color: rgba(79,195,247,0.5);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .tool-card {
+    background: rgba(13,17,23,0.8);
+    border: 1px solid rgba(79,195,247,0.18);
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    opacity: 0;
+    transform: translateX(16px);
+    position: relative;
+    overflow: hidden;
+  }
+  .tool-card::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #4FC3F7;
+    opacity: 0.6;
+  }
+  .tool-card.active::after {
+    animation: tool-pulse 1s ease-in-out infinite;
+  }
+  @keyframes tool-pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; box-shadow: 0 0 8px rgba(79,195,247,0.5); }
+  }
+  .tool-name {
+    font-size: 11.5px;
+    color: #4FC3F7;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+  .tool-desc {
+    font-size: 10px;
+    color: rgba(232,234,246,0.45);
+    line-height: 1.4;
+  }
+  .tool-source {
+    font-size: 9px;
+    color: rgba(79,195,247,0.4);
+    margin-top: 5px;
+    letter-spacing: 0.06em;
+  }
+
+  /* Active tool indicator */
+  .active-indicator {
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 6px;
+    height: 6px;
+    background: #69F0AE;
+    border-radius: 50%;
+    opacity: 0;
+  }
+
+  /* Bottom status bar */
+  .status-bar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    background: rgba(79,195,247,0.04);
+    border-top: 1px solid rgba(79,195,247,0.12);
+    padding: 14px 30px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .status-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 11px;
+    color: rgba(232,234,246,0.45);
+    opacity: 0;
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+  }
+  .status-dot.green { background: #69F0AE; }
+  .status-dot.blue  { background: #4FC3F7; }
+  .status-dot.amber { background: #FFB300; }
+
+  /* ── ZONE 3: Output ──────────────────────────────────── */
+  .zone-output {
+    position: absolute;
+    right: 80px;
+    top: 150px;
+    width: 340px;
+    height: 780px;
+    opacity: 0;
+  }
+
+  .rca-card {
+    background: rgba(105,240,174,0.04);
+    border: 1px solid rgba(105,240,174,0.3);
+    border-radius: 10px;
+    padding: 24px 26px;
+    height: 100%;
+  }
+  .rca-card-title {
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    color: #69F0AE;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+    opacity: 0.8;
+  }
+  .rca-section {
+    margin-bottom: 18px;
+    opacity: 0;
+  }
+  .rca-section-label {
+    font-size: 10px;
+    color: rgba(105,240,174,0.5);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 7px;
+    border-bottom: 1px solid rgba(105,240,174,0.12);
+    padding-bottom: 5px;
+  }
+  .rca-line {
+    font-size: 11.5px;
+    color: rgba(232,234,246,0.7);
+    line-height: 1.65;
+    margin-bottom: 3px;
+  }
+  .rca-line.emphasis {
+    color: #E8EAF6;
+    font-weight: 600;
+  }
+  .rca-line.code {
+    color: #FFB300;
+    font-size: 10.5px;
+  }
+  .rca-line.action {
+    color: rgba(105,240,174,0.8);
+    font-size: 11px;
+  }
+
+  .rca-severity {
+    display: inline-block;
+    background: rgba(255,82,82,0.15);
+    border: 1px solid rgba(255,82,82,0.4);
+    color: #FF5252;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    padding: 3px 10px;
+    border-radius: 4px;
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+
+  /* ── Connectors ──────────────────────────────────────── */
+  svg.connectors {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .connector-path {
+    fill: none;
+    stroke-dasharray: 6 4;
+    opacity: 0;
+  }
+  .connector-incident {
+    stroke: rgba(255,179,0,0.45);
+    stroke-width: 1.5;
+  }
+  .connector-output {
+    stroke: rgba(105,240,174,0.45);
+    stroke-width: 1.5;
+  }
+
+  /* Arrow markers */
+  .arrow-amber { fill: rgba(255,179,0,0.7); }
+  .arrow-green  { fill: rgba(105,240,174,0.7); }
+
+  /* ── Footer ──────────────────────────────────────────── */
+  .footer {
+    position: absolute;
+    bottom: 24px;
+    left: 80px;
+    right: 80px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    opacity: 0;
+  }
+  .footer-left {
+    font-size: 12px;
+    color: rgba(232,234,246,0.25);
+    letter-spacing: 0.08em;
+  }
+  .footer-right {
+    font-size: 12px;
+    color: rgba(232,234,246,0.25);
+    letter-spacing: 0.08em;
+  }
+</style>
+</head>
+<body>
+
+<div class="grid"></div>
+
+<!-- SVG connectors -->
+<svg class="connectors" id="svg-connectors">
+  <defs>
+    <marker id="arrow-amber" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" class="arrow-amber"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="8" markerHeight="6" refX="8" refY="3" orient="auto">
+      <polygon points="0 0, 8 3, 0 6" class="arrow-green"/>
+    </marker>
+  </defs>
+  <!-- Incident → Agent -->
+  <path id="path-in" class="connector-path connector-incident"
+        d="M 422 540 C 450 540, 468 540, 492 540"
+        marker-end="url(#arrow-amber)"/>
+  <!-- Agent → Output -->
+  <path id="path-out" class="connector-path connector-output"
+        d="M 1432 540 C 1456 540, 1474 540, 1498 540"
+        marker-end="url(#arrow-green)"/>
+</svg>
+
+<!-- Title bar -->
+<div class="title-bar" id="title-bar">
+  <span class="title-main">AI Incident Triage Agent</span>
+  <span class="title-sub">Architecture</span>
+  <span class="title-model">deepseek-flash</span>
+</div>
+
+<div class="divider" id="divider"></div>
+
+<!-- Zone labels -->
+<div class="zone-label" id="lbl-incident" style="left:80px;">① Incident</div>
+<div class="zone-label" id="lbl-agent"    style="left:490px;">② DeepSeek Agent — Agentic Loop</div>
+<div class="zone-label" id="lbl-output"   style="right:80px; text-align:right;">③ RCA Report</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!-- ZONE 1: INCIDENT                        -->
+<!-- ═══════════════════════════════════════ -->
+<div class="zone-incident" id="zone-incident">
+
+  <div class="service-card">
+    <div class="service-card-title">Render Web Service</div>
+    <div class="service-name">payment-api</div>
+    <div class="service-meta">Flask · payment-api</div>
+  </div>
+
+  <div style="height:16px;"></div>
+
+  <div class="error-stream">
+    <div class="error-stream-title">Incident buffer · ERROR</div>
+    <div class="error-line" id="e1">CRITICAL [DatabaseConnectionError]</div>
+    <div class="error-line" id="e2">connection pool exhausted</div>
+    <div class="error-line" id="e3">max_connections=20, active=20</div>
+    <div class="error-line" id="e4">downstream_service=postgres-primary</div>
+    <div class="error-line" id="e5">context: N+1 query regression</div>
+    <div class="error-count">
+      <div class="error-dot"></div>
+      5 errors in last 10 min
+    </div>
+  </div>
+
+  <div style="height:16px;"></div>
+
+  <div style="background:rgba(255,179,0,0.06);border:1px solid rgba(255,179,0,0.2);border-radius:10px;padding:18px 22px;">
+    <div class="service-card-title">Trigger</div>
+    <div style="font-size:12px;color:rgba(232,234,246,0.55);line-height:1.65;">
+      <span style="color:#FFB300;">$</span> GET /crash<br>
+      &nbsp;&nbsp;POST /triage · Bearer token
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!-- ZONE 2: DEEPSEEK AGENT                 -->
+<!-- ═══════════════════════════════════════ -->
+<div class="zone-agent" id="zone-agent">
+  <div class="agent-shell">
+
+    <div class="agent-header">
+      <div class="agent-icon">⬡</div>
+      <div class="agent-title">triage_agent.py</div>
+      <div class="agent-subtitle">Flask API · DeepSeek API (Anthropic-compatible)</div>
+    </div>
+
+    <div class="loop-area">
+
+      <!-- System prompt -->
+      <div class="prompt-box">
+        <div class="prompt-label">System Prompt</div>
+        <div class="prompt-card">
+          <div class="prompt-line highlight">You are an expert SRE</div>
+          <div class="prompt-line highlight">Incident Triage Agent.</div>
+          <div class="prompt-line">&nbsp;</div>
+          <div class="prompt-line">STEP 1 — get_service_status</div>
+          <div class="prompt-line">STEP 2 — query_recent_errors</div>
+          <div class="prompt-line">STEP 3 — check_error_pattern</div>
+          <div class="prompt-line">STEP 4 — Write RCA Report</div>
+          <div class="prompt-line">&nbsp;</div>
+          <div class="prompt-line">Severity: P1/P2/P3</div>
+          <div class="prompt-line">Format: Markdown</div>
+          <div class="prompt-line">Tone: Direct. 2 AM.</div>
+        </div>
+      </div>
+
+      <!-- Loop center -->
+      <div class="loop-center">
+        <div style="position:relative; width:160px; height:160px; margin:0 auto;">
+          <div class="orbit-ring" id="orbit"></div>
+          <div class="gemini-brain" id="brain">
+            <div class="gemini-brain-label">DeepSeek</div>
+            <div class="gemini-brain-sub">Reasoning</div>
+          </div>
+        </div>
+
+        <div class="loop-steps" id="loop-steps">
+          <div class="loop-step" id="ls1">
+            <div class="loop-step-num">1</div>
+            <div class="loop-step-text">Send prompt +<br>tool definitions</div>
+            <div class="loop-step-arrow">→</div>
+          </div>
+          <div class="loop-step" id="ls2">
+            <div class="loop-step-num">2</div>
+            <div class="loop-step-text">DeepSeek picks<br>tool to call</div>
+            <div class="loop-step-arrow">→</div>
+          </div>
+          <div class="loop-step" id="ls3">
+            <div class="loop-step-num">3</div>
+            <div class="loop-step-text">Python runs<br>the tool</div>
+            <div class="loop-step-arrow">→</div>
+          </div>
+          <div class="loop-step" id="ls4">
+            <div class="loop-step-num">4</div>
+            <div class="loop-step-text">Result fed<br>back to DeepSeek</div>
+            <div class="loop-step-arrow" style="display:none;"></div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px; text-align:center;">
+          <div style="font-size:10px;color:rgba(79,195,247,0.4);letter-spacing:0.12em;">LOOP REPEATS UNTIL stop_reason = end_turn</div>
+        </div>
+      </div>
+
+      <!-- Tools panel -->
+      <div class="tools-panel">
+        <div class="tools-label">Tools (Python Functions)</div>
+
+        <div class="tool-card" id="tool1">
+          <div class="active-indicator" id="ind1"></div>
+          <div class="tool-name">get_service_status()</div>
+          <div class="tool-desc">Checks the active Flask service status</div>
+          <div class="tool-source">→ Render process</div>
+        </div>
+
+        <div class="tool-card" id="tool2">
+          <div class="active-indicator" id="ind2"></div>
+          <div class="tool-name">query_recent_errors()</div>
+          <div class="tool-desc">Reads recent ERROR events for a named service</div>
+          <div class="tool-source">→ In-memory buffer</div>
+        </div>
+
+        <div class="tool-card" id="tool3">
+          <div class="active-indicator" id="ind3"></div>
+          <div class="tool-name">check_error_pattern()</div>
+          <div class="tool-desc">Pattern-matches log entries → dominant error + remediation</div>
+          <div class="tool-source">→ Pure Python</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Status bar -->
+    <div class="status-bar">
+      <div class="status-item" id="st1"><div class="status-dot blue"></div>model: deepseek-flash</div>
+      <div class="status-item" id="st2"><div class="status-dot amber"></div>stop_reason: tool_use → loops</div>
+      <div class="status-item" id="st3"><div class="status-dot green"></div>stop_reason: end_turn → writes report</div>
+      <div class="status-item" id="st4" style="margin-left:auto;"><div class="status-dot blue"></div>max_tokens: 2048</div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════ -->
+<!-- ZONE 3: RCA OUTPUT                      -->
+<!-- ═══════════════════════════════════════ -->
+<div class="zone-output" id="zone-output">
+  <div class="rca-card">
+    <div class="rca-card-title">🚨 rca_payment-api.md</div>
+
+    <div class="rca-section" id="rca1">
+      <div class="rca-section-label">Incident</div>
+      <div class="rca-severity">P2 — ACTIVE</div>
+      <div class="rca-line emphasis">payment-api · 5 errors / 10 min</div>
+    </div>
+
+    <div class="rca-section" id="rca2">
+      <div class="rca-section-label">Root Cause</div>
+      <div class="rca-line">DB connection pool exhausted.</div>
+      <div class="rca-line">Recent deploy introduced N+1</div>
+      <div class="rca-line">query pattern — 3× more connections.</div>
+    </div>
+
+    <div class="rca-section" id="rca3">
+      <div class="rca-section-label">Evidence</div>
+      <div class="rca-line code">dominant: DatabaseConnectionPoolExhausted</div>
+      <div class="rca-line code">revision: payment-api-00003-abc</div>
+      <div class="rca-line code">errors:   5 in last 10 min</div>
+    </div>
+
+    <div class="rca-section" id="rca4">
+      <div class="rca-section-label">Actions</div>
+      <div class="rca-line action">1. Check deploy for N+1 regression</div>
+      <div class="rca-line action">2. Increase max_connections</div>
+      <div class="rca-line action">3. Add PgBouncer pooler</div>
+      <div class="rca-line action">4. Roll back if confirmed</div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Footer -->
+<div class="footer" id="footer">
+  <div class="footer-left">Cloud Advocate · github.com/cloudadvocate</div>
+  <div class="footer-right">Render · Flask · DeepSeek API</div>
+</div>
+
+<script>
+  // Register timelines with Hyperframes autoplay guard
+  window.__timelines = window.__timelines || [];
+
+  const tl = gsap.timeline({ paused: true });
+
+  // ── 0.0s Title bar ──────────────────────────────────────
+  tl.to('#title-bar', { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out' }, 0.2)
+    .to('.divider', { scaleX: 1, duration: 0.8, ease: 'power2.inOut' }, 0.5)
+
+  // ── 0.8s Zone labels ────────────────────────────────────
+    .to(['#lbl-incident','#lbl-agent','#lbl-output'],
+        { opacity: 1, duration: 0.5, stagger: 0.12 }, 0.9)
+
+  // ── 1.2s Zone 1: Incident ───────────────────────────────
+    .to('#zone-incident', { opacity: 1, x: 0, duration: 0.55, ease: 'power2.out' }, 1.2)
+    .to('#e1', { opacity: 1, duration: 0.3 }, 1.6)
+    .to('#e2', { opacity: 1, duration: 0.3 }, 1.85)
+    .to('#e3', { opacity: 1, duration: 0.3 }, 2.1)
+    .to('#e4', { opacity: 1, duration: 0.3 }, 2.35)
+    .to('#e5', { opacity: 1, duration: 0.3 }, 2.6)
+
+  // ── 2.9s Connector: incident → agent ────────────────────
+    .to('#path-in', { opacity: 1, duration: 0.4 }, 2.9)
+
+  // ── 3.1s Zone 2: Agent shell ────────────────────────────
+    .to('#zone-agent', { opacity: 1, duration: 0.55, ease: 'power2.out' }, 3.1)
+
+  // Brain pulse
+    .fromTo('#brain',
+      { boxShadow: '0 0 0px rgba(79,195,247,0)' },
+      { boxShadow: '0 0 28px rgba(79,195,247,0.35)', duration: 1, repeat: -1, yoyo: true, ease: 'sine.inOut' },
+      3.5)
+
+  // Loop steps stagger
+    .to(['#ls1','#ls2','#ls3','#ls4'],
+        { opacity: 1, y: 0, duration: 0.35, stagger: 0.2, ease: 'power2.out' }, 3.6)
+
+  // Tool cards stagger in
+    .to(['#tool1','#tool2','#tool3'],
+        { opacity: 1, x: 0, duration: 0.4, stagger: 0.18, ease: 'power2.out' }, 4.0)
+
+  // Cycle through tool active indicators
+    .to('#ind1', { opacity: 1, duration: 0.2 }, 4.6)
+    .to('#tool1', { borderColor: 'rgba(79,195,247,0.6)', duration: 0.3 }, 4.6)
+    .to('#ind1', { opacity: 0, duration: 0.2 }, 5.3)
+    .to('#tool1', { borderColor: 'rgba(79,195,247,0.18)', duration: 0.3 }, 5.3)
+
+    .to('#ind2', { opacity: 1, duration: 0.2 }, 5.5)
+    .to('#tool2', { borderColor: 'rgba(79,195,247,0.6)', duration: 0.3 }, 5.5)
+    .to('#ind2', { opacity: 0, duration: 0.2 }, 6.2)
+    .to('#tool2', { borderColor: 'rgba(79,195,247,0.18)', duration: 0.3 }, 6.2)
+
+    .to('#ind3', { opacity: 1, duration: 0.2 }, 6.4)
+    .to('#tool3', { borderColor: 'rgba(79,195,247,0.6)', duration: 0.3 }, 6.4)
+    .to('#ind3', { opacity: 0, duration: 0.2 }, 7.1)
+    .to('#tool3', { borderColor: 'rgba(79,195,247,0.18)', duration: 0.3 }, 7.1)
+
+  // Status bar items
+    .to(['#st1','#st2','#st3','#st4'],
+        { opacity: 1, duration: 0.3, stagger: 0.15 }, 4.8)
+
+  // ── 7.3s Connector: agent → output ──────────────────────
+    .to('#path-out', { opacity: 1, duration: 0.4 }, 7.3)
+
+  // ── 7.5s Zone 3: RCA Output ─────────────────────────────
+    .to('#zone-output', { opacity: 1, duration: 0.55, ease: 'power2.out' }, 7.5)
+    .to(['#rca1','#rca2','#rca3','#rca4'],
+        { opacity: 1, y: 0, duration: 0.4, stagger: 0.25, ease: 'power2.out' }, 7.8)
+
+  // ── 9.5s Footer ─────────────────────────────────────────
+    .to('#footer', { opacity: 1, duration: 0.5 }, 9.5);
+
+  // Register with Hyperframes
+  window.__timelines.push(tl);
+
+  // Autoplay guard
+  if (window.__hyperframes_ready) {
+    tl.play();
+  } else {
+    window.addEventListener('hyperframes:ready', () => tl.play(), { once: true });
+    // Fallback for local preview
+    setTimeout(() => { if (tl.time() === 0) tl.play(); }, 300);
+  }
+</script>
+</body>
+</html>

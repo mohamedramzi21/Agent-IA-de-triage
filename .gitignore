@@ -1,0 +1,9 @@
+.claude/settings.local.json
+__pycache__/
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+*.py[cod]
+rca_*.md

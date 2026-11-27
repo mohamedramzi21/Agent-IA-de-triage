@@ -1,0 +1,2 @@
+# Optional dependency for the legacy Google Cloud incident backend.
+google-cloud-logging==3.11.3

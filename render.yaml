@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: incident-triage-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn render_app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 300
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.11
+      - key: INCIDENT_BACKEND
+        value: local
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: TRIAGE_API_TOKEN
+        generateValue: true
